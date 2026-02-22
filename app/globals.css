@@ -1,0 +1,62 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+:root {
+  --background: hsl(220 14% 96%);
+  --foreground: hsl(220 13% 18%);
+  --muted: hsl(220 10% 92%);
+  --muted-foreground: hsl(220 10% 42%);
+  --border: hsl(220 10% 88%);
+  --input: hsl(220 10% 88%);
+  --ring: hsl(221 83% 53%);
+  --accent: hsl(221 83% 53%);
+  --accent-foreground: hsl(0 0% 100%);
+  --destructive: hsl(0 84% 60%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --sidebar: hsl(220 14% 98%);
+  --sidebar-border: hsl(220 10% 90%);
+}
+
+.dark {
+  --background: hsl(220 14% 10%);
+  --foreground: hsl(220 10% 95%);
+  --muted: hsl(220 12% 16%);
+  --muted-foreground: hsl(220 10% 58%);
+  --border: hsl(220 10% 22%);
+  --input: hsl(220 10% 22%);
+  --ring: hsl(217 91% 60%);
+  --accent: hsl(217 91% 60%);
+  --accent-foreground: hsl(0 0% 100%);
+  --destructive: hsl(0 84% 60%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --sidebar: hsl(220 14% 8%);
+  --sidebar-border: hsl(220 10% 18%);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-border: var(--sidebar-border);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  border-color: var(--border);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
