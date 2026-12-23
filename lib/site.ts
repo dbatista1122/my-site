@@ -3,7 +3,7 @@ export const siteConfig = {
   title: "Software Engineer",
   description:
     "I’m a software engineer working at the intersection of product, reliability, and user experience.",
-  url: "https://yoursite.com",
+  url: "https://my-site-pi-lovat.vercel.app",
   links: {
     github: "https://github.com/diegoxabc",
     linkedin: "https://www.linkedin.com/in/dbatistacruz/",
