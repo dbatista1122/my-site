@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+@source not "../.claude";
 
 :root {
   --background: hsl(220 14% 96%);
