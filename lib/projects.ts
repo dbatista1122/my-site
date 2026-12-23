@@ -2,22 +2,22 @@ import type { Project } from "@/types";
 
 export const projects: Project[] = [
   {
-    slug: "project-one",
-    title: "Project One",
-    description: "A compelling project that showcases your skills.",
+    slug: "diego-abc",
+    title: "diego.abc",
+    image: "/covers/diego-abc.svg",
+    description: "This website: a portfolio you walk through like a small gallery.",
     longDescription:
-      "A full-stack application built with modern technologies. Demonstrates clean architecture, performance optimization, and thoughtful UX design.",
-    image: "/placeholder-project.jpg",
-    liveUrl: "https://example.com",
-    githubUrl: "https://github.com",
-    tags: ["Full Stack", "React", "Node.js"],
-    techStack: ["Next.js", "TypeScript", "PostgreSQL", "Tailwind"],
+      "I wanted my work to feel like something you browse, not a page you skim. Each project hangs in a gilded frame that grows as you reach it, and the color stands out against a black and white page. On the landing page, my portrait draws itself, looks around, and then the same line redraws itself as the places that shaped me. Your cursor is an eraser. Visitors who prefer reduced motion get a still version, and phones get a lighter one.",
+    githubUrl: "https://github.com/diegoxabc/my-site",
+    tags: ["Design", "3D", "Web"],
+    techStack: ["Next.js", "TypeScript", "Three.js", "GSAP", "Motion", "Tailwind CSS"],
     featured: true,
-    publishedAt: "2024-01-15",
+    publishedAt: "2026-12-22",
   },
   {
     slug: "project-two",
     title: "Project Two",
+    image: "/covers/project-two.svg",
     description: "An open-source tool that developers love.",
     tags: ["Open Source", "CLI"],
     techStack: ["Rust", "TypeScript"],
@@ -27,6 +27,7 @@ export const projects: Project[] = [
   {
     slug: "project-three",
     title: "Project Three",
+    image: "/covers/project-three.svg",
     description: "A creative experiment with generative art.",
     liveUrl: "https://example.com",
     tags: ["Creative", "WebGL"],
@@ -35,10 +36,6 @@ export const projects: Project[] = [
     publishedAt: "2024-03-10",
   },
 ];
-
-export function getFeaturedProjects(): Project[] {
-  return projects.filter((p) => p.featured);
-}
 
 export function getProjectBySlug(slug: string): Project | undefined {
   return projects.find((p) => p.slug === slug);

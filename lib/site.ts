@@ -1,15 +1,22 @@
 export const siteConfig = {
-  name: "Diego B.",
+  name: "diego.abc",
   title: "Software Engineer",
   description:
-    "Software engineer working at the intersection of product, reliability, and user experience.",
+    "I’m a software engineer working at the intersection of product, reliability, and user experience.",
   url: "https://yoursite.com",
   links: {
-    github: "https://github.com/dbatista1122",
+    github: "https://github.com/diegoxabc",
     linkedin: "https://www.linkedin.com/in/dbatistacruz/",
     twitter: "https://x.com/diegoxabc",
-    instagram: "https://instagram.com/diegoxabc",
-    email: "hello@example.com",
+    // Leave empty to hide email across the site.
+    email: "dabatistacruz@gmail.com",
   },
+  // Shown on the About page once this file exists in /public.
   resumeUrl: "/resume.pdf",
 };
+
+export const socialLinks = [
+  { label: "LinkedIn", href: siteConfig.links.linkedin },
+  { label: "GitHub", href: siteConfig.links.github },
+  { label: "X", href: siteConfig.links.twitter },
+];

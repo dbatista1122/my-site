@@ -2,62 +2,137 @@
 @plugin "@tailwindcss/typography";
 @source not "../.claude";
 
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant wide (@media (min-width: 64rem) and (min-aspect-ratio: 5/4));
+
 :root {
-  --background: hsl(220 14% 96%);
-  --foreground: hsl(220 13% 18%);
-  --muted: hsl(220 10% 92%);
-  --muted-foreground: hsl(220 10% 42%);
-  --border: hsl(220 10% 88%);
-  --input: hsl(220 10% 88%);
-  --ring: hsl(221 83% 53%);
-  --accent: hsl(221 83% 53%);
-  --accent-foreground: hsl(0 0% 100%);
-  --destructive: hsl(0 84% 60%);
-  --destructive-foreground: hsl(0 0% 100%);
-  --sidebar: hsl(220 14% 98%);
-  --sidebar-border: hsl(220 10% 90%);
+  --paper: #e9eaec;
+  --ink: #17181a;
+  --quiet: #5d6066;
+  --rule: #b9bcc1;
+  --signal: #c8141b;
+  --grain: url("/paper.webp") 0 0 / 24rem;
+  --header: 3.75rem;
+
+  @media (width >= 48rem) {
+    --header: 5rem;
+  }
 }
 
 .dark {
-  --background: hsl(220 14% 10%);
-  --foreground: hsl(220 10% 95%);
-  --muted: hsl(220 12% 16%);
-  --muted-foreground: hsl(220 10% 58%);
-  --border: hsl(220 10% 22%);
-  --input: hsl(220 10% 22%);
-  --ring: hsl(217 91% 60%);
-  --accent: hsl(217 91% 60%);
-  --accent-foreground: hsl(0 0% 100%);
-  --destructive: hsl(0 84% 60%);
-  --destructive-foreground: hsl(0 0% 100%);
-  --sidebar: hsl(220 14% 8%);
-  --sidebar-border: hsl(220 10% 18%);
+  --paper: #17181a;
+  --ink: #f1f2f3;
+  --quiet: #9b9ea5;
+  --rule: #3a3c41;
+  --signal: #ff5148;
+}
+
+/* While covers scroll behind the header, it turns see-through and inverts whatever is under it. */
+[data-covers] header {
+  --paper: transparent;
+  --grain: none;
+  --ink: #fff;
+  --quiet: #d0d0d0;
+  --signal: #fff;
+  --rule: #6668;
+  color: #fff;
+  mix-blend-mode: difference;
+}
+
+/* A pen line that draws itself. Set --length, --delay and --duration on each path.
+   The extra length hides the round tip of a line that has not started yet. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: calc(var(--length) + 14);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-border: var(--sidebar-border);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-rule: var(--rule);
+  --color-signal: var(--signal);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-* {
-  border-color: var(--border);
+@layer base {
+  * {
+    border-color: var(--rule);
+  }
+
+  html {
+    scroll-padding-top: calc(var(--header) + 1.5rem);
+  }
+
+  body {
+    background: var(--grain) var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans), system-ui, sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--signal);
+    color: var(--paper);
+  }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+/* The page itself. Anything that covers it is made of the same paper. */
+@utility paper {
+  background: var(--grain) var(--paper);
+}
+
+/* The one large voice of the site. */
+@utility statement {
+  font-size: clamp(2rem, 4.5vw, 5.25rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+
+/* Everything else: labels, facts, navigation. */
+@utility label {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  font-weight: 500;
+}
+
+/* Narrow rail for facts, wide column for the content they describe. */
+@utility split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1.5rem;
+  @media (width >= 48rem) {
+    grid-template-columns: 26% minmax(0, 1fr);
+  }
+}
+
+@utility pen {
+  @media (prefers-reduced-motion: no-preference) {
+    stroke-dasharray: calc(var(--length) + 2) calc(var(--length) + 30);
+    animation: draw var(--duration) linear var(--delay) both;
+  }
+}
+
+@utility link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  transition: color 150ms ease;
+  @media (hover: hover) {
+    &:hover {
+      color: var(--signal);
+    }
+  }
 }

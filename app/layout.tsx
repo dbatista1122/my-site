@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { MotionProvider } from "@/components/motion-provider";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
-import { SidebarProvider } from "@/components/sidebar-context";
-import { Sidebar } from "@/components/sidebar";
-import { MainContent } from "@/components/main-content";
-import { Footer } from "@/components/footer";
 import { siteConfig } from "@/lib/site";
 import "./globals.css";
 
@@ -36,25 +35,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} min-h-screen antialiased`}
-      >
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="light"
-          enableSystem
-          disableTransitionOnChange={false}
-        >
-          <SidebarProvider>
-            <div className="flex min-h-screen">
-              <Sidebar />
-              <MainContent>
-                <main className="flex-1 pt-16 lg:pt-0">{children}</main>
-                <Footer />
-              </MainContent>
-            </div>
-          </SidebarProvider>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="flex min-h-svh flex-col antialiased">
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+          <MotionProvider>
+            <a
+              href="#main"
+              className="label sr-only z-50 bg-ink px-4 py-3 text-paper focus:not-sr-only focus:fixed focus:left-0 focus:top-0"
+            >
+              Skip to content
+            </a>
+            <SiteHeader />
+            <main id="main" className="flex-1">
+              {children}
+            </main>
+            <SiteFooter />
+          </MotionProvider>
         </ThemeProvider>
       </body>
     </html>

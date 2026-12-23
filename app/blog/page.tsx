@@ -1,31 +1,39 @@
 import type { Metadata } from "next";
+import { IndexRow } from "@/components/index-row";
+import { PageIntro } from "@/components/page-intro";
 import { getAllPosts } from "@/lib/mdx";
-import { BlogList } from "./blog-list";
-import { siteConfig } from "@/lib/site";
+import { formatDate } from "@/lib/utils";
+
+const description = "What I’m learning about software, and the occasional tangent.";
 
 export const metadata: Metadata = {
   title: "Blog",
-  description: `Technical and personal posts by ${siteConfig.name}.`,
-  openGraph: {
-    title: "Blog",
-    description: `Technical and personal posts by ${siteConfig.name}.`,
-  },
+  description,
+  openGraph: { title: "Blog", description },
 };
 
 export default async function BlogPage() {
   const posts = await getAllPosts();
 
   return (
-    <div className="mx-auto max-w-6xl px-6 py-16">
-      <header className="mb-16">
-        <h1 className="mb-4 text-5xl font-bold tracking-tight text-foreground md:text-6xl">
-          Blog
-        </h1>
-        <p className="max-w-2xl text-xl text-muted-foreground">
-          Thoughts on software, product development, and the occasional tangent.
-        </p>
-      </header>
-      <BlogList posts={posts} />
-    </div>
+    <>
+      <PageIntro label="Blog">
+        Thoughts on software, product development, and the occasional tangent.
+      </PageIntro>
+      <div className="split px-4">
+        <div className="hidden md:block md:border-r" />
+      <ul className="md:pl-4">
+        {posts.map((post) => (
+          <IndexRow
+            key={post.slug}
+            href={`/blog/${post.slug}`}
+            title={post.title}
+            description={post.description}
+            meta={`${post.category}, ${formatDate(post.publishedAt)}, ${post.readingTime}`}
+          />
+        ))}
+      </ul>
+      </div>
+    </>
   );
 }

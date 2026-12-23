@@ -3,7 +3,8 @@ export interface Project {
   title: string;
   description: string;
   longDescription?: string;
-  image?: string;
+  /** Picture in /public, cropped to a square and framed on the Work page. */
+  image: string;
   liveUrl?: string;
   githubUrl?: string;
   tags: string[];
@@ -27,13 +28,6 @@ export interface BlogPostFrontmatter {
   description: string;
   category: string;
   publishedAt: string;
-}
-
-export interface Experience {
-  title: string;
-  company: string;
-  period: string;
-  description: string;
 }
 
 export interface Skill {

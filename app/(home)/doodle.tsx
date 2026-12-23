@@ -1,0 +1,466 @@
+"use client";
+
+import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useTheme } from "next-themes";
+import * as THREE from "three";
+import { portrait } from "@/lib/portrait";
+import { createLine } from "@/lib/shapes";
+
+const vertexShader = /* glsl */ `
+  // Each instance is one short piece of the line, from point 0 to point 1.
+  attribute vec4 face0;
+  attribute vec4 face1;
+  attribute vec4 second0;
+  attribute vec4 second1;
+  attribute vec4 third0;
+  attribute vec4 third1;
+  attribute vec4 fourth0;
+  attribute vec4 fourth1;
+  attribute float worn;
+  attribute vec2 pen;
+  attribute float along;
+
+  uniform float uProgress;
+  uniform float uIntro;
+  uniform float uAwake;
+  uniform float uTime;
+  uniform float uStep;
+  uniform float uNib;
+  uniform vec2 uScreen;
+  uniform float uWornOn;
+  uniform vec3 uTurn;
+  uniform vec2 uGaze;
+  uniform float uBlink;
+  uniform vec3 uFace;
+
+  varying vec2 vAt;
+  varying float vLength;
+  varying float vRadius;
+  varying float vAlpha;
+
+  // The start of the line leaves first and the rest follows, and every picture holds for a while.
+  float stepTo(float index, float hold, float t) {
+    float start = index + hold + t * 0.25;
+    return smoothstep(start, start + 0.35, uProgress);
+  }
+
+  // The iris follows the gaze, and the whole eye closes on a blink.
+  vec2 eye(vec2 at, vec2 center) {
+    vec2 from = at - center;
+    float iris = 1.0 - smoothstep(0.015, 0.021, length(from));
+    float lids = 1.0 - smoothstep(0.75, 1.0, length(from / vec2(0.045, 0.026)));
+    vec2 look = uGaze * iris;
+    return vec2(look.x, mix(look.y, -from.y * 0.88 - 0.005, uBlink * lids));
+  }
+
+  vec3 portrait(vec3 at) {
+    vec3 f = vec3(at.xy, at.z * uAwake);
+    f.xy += eye(at.xy, vec2(-0.113, 0.086)) + eye(at.xy, vec2(0.051, 0.114));
+    // The head turns on the neck, so the collar mostly stays where it is.
+    vec3 turn = uTurn * mix(0.12, 1.0, smoothstep(-0.34, -0.18, at.y));
+    f.y += 0.2;
+    f.xy = mat2(cos(turn.z), sin(turn.z), -sin(turn.z), cos(turn.z)) * f.xy;
+    f.yz = mat2(cos(turn.y), -sin(turn.y), sin(turn.y), cos(turn.y)) * f.yz;
+    f.xz = mat2(cos(turn.x), -sin(turn.x), sin(turn.x), cos(turn.x)) * f.xz;
+    f.y -= 0.2;
+    return vec3(uFace.xy, 0.0) + f * uFace.z;
+  }
+
+  // While the line travels it swims, in waves long enough to stay one line.
+  vec3 swim(float t) {
+    return vec3(
+      sin(t * 47.0 + uTime * 1.1) + 0.5 * sin(t * 113.0 - uTime * 1.7),
+      cos(t * 39.0 - uTime * 0.9) + 0.5 * cos(t * 127.0 + uTime * 1.3),
+      sin(t * 31.0 + uTime)
+    ) * 0.3;
+  }
+
+  vec3 place(vec4 a, vec4 b, vec4 c, vec4 d, float t) {
+    float toB = stepTo(0.0, 0.05, t);
+    float toC = stepTo(1.0, 0.2, t);
+    float toD = stepTo(2.0, 0.2, t);
+    vec3 p = mix(mix(b.xyz, c.xyz, toC), d.xyz, toD);
+    p += swim(t) * (sin(toC * 3.14159) + sin(toD * 3.14159));
+    return mix(portrait(a.xyz), (modelMatrix * vec4(p, 1.0)).xyz, toB) + swim(t) * sin(toB * 3.14159);
+  }
+
+  void main() {
+    float b = stepTo(0.0, 0.05, along);
+    float c = stepTo(1.0, 0.2, along);
+    float d = stepTo(2.0, 0.2, along);
+    float down = mix(mix(mix(face0.w, second0.w, b), third0.w, c), fourth0.w, d);
+    // Fainter on the move, so the words it passes behind stay readable.
+    float travel = sin(b * 3.14159) + sin(c * 3.14159) + sin(d * 3.14159);
+
+    vec4 from = projectionMatrix * viewMatrix * vec4(place(face0, second0, third0, fourth0, along), 1.0);
+    vec4 to = projectionMatrix * viewMatrix * vec4(place(face1, second1, third1, fourth1, along + uStep), 1.0);
+    vec2 p0 = from.xy / from.w * uScreen * 0.5;
+    vec2 p1 = to.xy / to.w * uScreen * 0.5;
+    vec2 span = p1 - p0;
+    vLength = length(span);
+    vec2 dir = vLength > 0.0001 ? span / vLength : vec2(1.0, 0.0);
+
+    float unit = projectionMatrix[1][1] * uScreen.y * 0.5 / 7.0;
+    float width = mix(pen.x * uFace.z * uNib, 0.0135, b) * unit;
+    // Rubbed lines thin out and crumble, a few flakes at a time. A line that moves on is whole again.
+    float rubbed = worn * (1.0 - min(1.0, abs(b + c + d - uWornOn) * 2.0));
+    float flake = 0.7 * fract(sin(floor(along / uStep / 4.0) * 12.9898) * 43758.5453);
+    float left = 1.0 - smoothstep(flake, flake + 0.3, rubbed);
+    vRadius = max(width, 1.1) * 0.5 * (1.0 - 0.4 * rubbed);
+
+    // A box around the piece, with room for round ends and a soft edge.
+    float room = vRadius + 1.0;
+    vAt = vec2(mix(-room, vLength + room, position.x), position.y * room);
+    vec2 at = p0 + dir * vAt.x + vec2(-dir.y, dir.x) * vAt.y;
+    gl_Position = vec4(at / (uScreen * 0.5), 0.0, 1.0);
+    if (down * left < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vAlpha = mix(pen.y, 1.0, b) * down * left * uIntro * (1.0 - 0.6 * travel);
+  }
+`;
+
+const fragmentShader = /* glsl */ `
+  uniform vec3 uInk;
+
+  varying vec2 vAt;
+  varying float vLength;
+  varying float vRadius;
+  varying float vAlpha;
+
+  void main() {
+    float away = length(vec2(vAt.x - clamp(vAt.x, 0.0, vLength), vAt.y));
+    float ink = 1.0 - smoothstep(vRadius - 0.6, vRadius + 0.6, away);
+    if (ink < 0.01) discard;
+    gl_FragColor = vec4(uInk, ink * vAlpha);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** The height of a chapter as a share of the window. Matches the sections in story.tsx. */
+const CHAPTER = 0.72;
+
+const inks = { dark: "#f1f2f3", light: "#17181a" };
+
+type Point = { x: number; y: number };
+type Place = (picture: Float32Array, i: number) => Point;
+
+/** The size of the eraser in pixels, and how much one pass takes off. */
+const ERASER = 28;
+const RUB = 0.13;
+
+/** Remembers how worn every point of the line is. It takes many passes to rub one out. */
+class Eraser {
+  readonly worn: Float32Array;
+  /** Which picture the wear belongs to. */
+  on = 0;
+
+  constructor(private readonly pictures: Float32Array[]) {
+    this.worn = new Float32Array(pictures[0].length / 4);
+  }
+
+  /** Every picture starts out whole. */
+  open(picture: number) {
+    if (picture === this.on) return false;
+    this.on = picture;
+    this.worn.fill(0);
+    return true;
+  }
+
+  rub(from: Point, to: Point, radius: number, place: Place) {
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const travel = Math.hypot(dx, dy);
+    if (!travel) return false;
+    const force = (RUB * Math.min(travel, radius * 2)) / radius;
+    for (let i = 0; i < this.worn.length; i++) {
+      const at = place(this.pictures[this.on], i);
+      const t = ((at.x - from.x) * dx + (at.y - from.y) * dy) / (travel * travel);
+      const near = Math.min(1, Math.max(0, t));
+      const away = Math.hypot(at.x - from.x - dx * near, at.y - from.y - dy * near) / radius;
+      if (away < 1) this.worn[i] = Math.min(1, this.worn[i] + force * (1 - away * away));
+    }
+    return true;
+  }
+}
+
+/** Where a point of the portrait is on screen, following the head as the shader turns it. */
+function onFace(line: Float32Array, i: number, face: THREE.Vector3, turn: THREE.Vector3, distance: number) {
+  let [x, y, z] = [line[i * 4], line[i * 4 + 1], line[i * 4 + 2]];
+  const share = 0.12 + 0.88 * THREE.MathUtils.smoothstep(y, -0.34, -0.18);
+  y += 0.2;
+  const spin = (a: number, b: number, angle: number) => {
+    const [cos, sin] = [Math.cos(angle * share), Math.sin(angle * share)];
+    return [a * cos + b * sin, b * cos - a * sin];
+  };
+  [y, x] = spin(y, x, turn.z);
+  [y, z] = spin(y, z, turn.y);
+  [x, z] = spin(x, z, turn.x);
+  y -= 0.2;
+  const nearer = distance / (distance - z * face.z);
+  return { x: (face.x + x * face.z) * nearer, y: (face.y + y * face.z) * nearer };
+}
+
+/** The picture on show, or null while the line is on its way to another one. */
+function settledOn(progress: number) {
+  if (progress < 0.3) return 0;
+  const picture = Math.round(progress);
+  return progress > picture - 0.22 && progress < picture + 0.22 ? picture : null;
+}
+
+/** Every piece of the line, as one instanced shape. Each piece shares its end with the next one. */
+function buildLine(count: number) {
+  const { pen, pictures } = createLine(count);
+  const eraser = new Eraser(pictures);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.instanceCount = count - 1;
+  geometry.setIndex([0, 1, 2, 2, 1, 3]);
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 0, 1, 0, 1, 1, 0]), 3)
+  );
+  const addPair = (name: string, data: Float32Array, size: number) => {
+    const buffer = new THREE.InstancedInterleavedBuffer(data, size, 1);
+    geometry.setAttribute(`${name}0`, new THREE.InterleavedBufferAttribute(buffer, size, 0));
+    // The same numbers, read one point further on.
+    const next = new THREE.InstancedInterleavedBuffer(data.subarray(size), size, 1);
+    geometry.setAttribute(`${name}1`, new THREE.InterleavedBufferAttribute(next, size, 0));
+  };
+  ["face", "second", "third", "fourth"].forEach((name, i) => addPair(name, pictures[i], 4));
+  const wear = new THREE.InstancedBufferAttribute(eraser.worn, 1);
+  wear.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("worn", wear);
+  geometry.setAttribute("pen", new THREE.InstancedBufferAttribute(pen, 2));
+  const along = Float32Array.from({ length: count }, (_, i) => i / count);
+  geometry.setAttribute("along", new THREE.InstancedBufferAttribute(along, 1));
+  const rewear = () => {
+    wear.needsUpdate = true;
+  };
+  return { geometry, eraser, rewear };
+}
+
+interface DoodleProps {
+  progress: RefObject<number>;
+  /** Where the drawing sits on the page, so the line can start on top of it. */
+  frame: RefObject<HTMLElement | null>;
+  root: RefObject<HTMLElement | null>;
+  /** True once the drawing is finished and should come to life. */
+  loose: boolean;
+  active: boolean;
+  still: boolean;
+  onReady: () => void;
+}
+
+interface LineProps extends Omit<DoodleProps, "active"> {
+  count: number;
+}
+
+function Line({ progress, frame, root, loose, count, still, onReady }: LineProps) {
+  const material = useRef<THREE.ShaderMaterial>(null);
+  const pointer = useRef<{ from: Point; to: Point } | null>(null);
+  const face = useRef(new THREE.Vector3(0, 0, 1));
+  const clock = useRef(0);
+  const announced = useRef(false);
+  const mind = useRef({ x: 0, y: 0, tilt: 0, next: 0, blinkAt: 1.5 });
+  const { resolvedTheme } = useTheme();
+  const canvas = useThree((s) => s.gl.domElement);
+  const size = useThree((s) => s.size);
+  const viewport = useThree((s) => s.viewport);
+  const invalidate = useThree((s) => s.invalidate);
+  const { geometry, eraser, rewear } = useMemo(() => buildLine(count), [count]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  const uniforms = useMemo(
+    () => ({
+      uProgress: { value: 0 },
+      uIntro: { value: 0 },
+      uAwake: { value: 0 },
+      uTime: { value: 0 },
+      uStep: { value: 0 },
+      uNib: { value: 1 },
+      uScreen: { value: new THREE.Vector2(1, 1) },
+      uWornOn: { value: 0 },
+      uTurn: { value: new THREE.Vector3() },
+      uGaze: { value: new THREE.Vector2() },
+      uBlink: { value: 0 },
+      uFace: { value: new THREE.Vector3(0, 0, 1) },
+      uInk: { value: new THREE.Color(inks.dark) },
+    }),
+    []
+  );
+
+  useEffect(() => {
+    material.current?.uniforms.uInk.value.set(resolvedTheme === "light" ? inks.light : inks.dark);
+    invalidate();
+  }, [resolvedTheme, invalidate]);
+
+  // With reduced motion nothing runs on its own: only scrolling asks for a new frame.
+  useEffect(() => {
+    if (!still) return;
+    const onScroll = () => invalidate();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [still, invalidate]);
+
+  // Line up with the drawing, wherever the page has put it.
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || !root.current) return;
+    const [, , width, height] = portrait.viewBox.split(" ").map(Number);
+    const measure = () => {
+      if (!root.current) return;
+      const box = element.getBoundingClientRect();
+      const view = canvas.getBoundingClientRect();
+      const unit = viewport.width / view.width;
+      const top = box.top - root.current.getBoundingClientRect().top;
+      face.current.set(
+        (box.left + box.width / 2 - view.left - view.width / 2) * unit,
+        (view.height / 2 - top - box.height / 2) * unit,
+        Math.min(box.height, (box.width * height) / width) * unit
+      );
+      invalidate();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [frame, root, canvas, viewport.width, viewport.height, invalidate]);
+
+  // The canvas sits behind the text, so follow the pointer from the window.
+  useEffect(() => {
+    if (still) return;
+    const place = (event: MouseEvent) => {
+      const box = canvas.getBoundingClientRect();
+      return {
+        x: ((event.clientX - box.left) / box.width - 0.5) * viewport.width,
+        y: (0.5 - (event.clientY - box.top) / box.height) * viewport.height,
+      };
+    };
+    const onMove = (event: PointerEvent) => {
+      const to = place(event);
+      pointer.current = { from: pointer.current?.from ?? to, to };
+    };
+    const onGone = () => {
+      pointer.current = null;
+    };
+    const onLift = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") onGone();
+    };
+    window.addEventListener("pointerdown", onMove, { passive: true });
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", onLift);
+    window.addEventListener("pointercancel", onGone);
+    document.documentElement.addEventListener("pointerleave", onGone);
+    return () => {
+      window.removeEventListener("pointerdown", onMove);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onLift);
+      window.removeEventListener("pointercancel", onGone);
+      document.documentElement.removeEventListener("pointerleave", onGone);
+    };
+  }, [still, canvas, viewport.width, viewport.height]);
+
+  // Lower part of the chapter, clear of the statement above it, and to the right when there is room.
+  const unit = viewport.height / size.height;
+  const chapter = window.innerHeight * CHAPTER * unit;
+  const x = viewport.width > viewport.height ? viewport.width * 0.14 : 0;
+  const y = viewport.height / 2 - chapter * 0.68;
+  const scale = Math.min(viewport.width / 4.6, (chapter * 0.5) / 2.6);
+
+  useFrame((state, rawDelta) => {
+    if (!material.current) return;
+    const u = material.current.uniforms;
+    const delta = Math.min(rawDelta, 0.05);
+    state.gl.getDrawingBufferSize(u.uScreen.value);
+    u.uStep.value = 1 / count;
+    // The same nib as the drawing it takes over from.
+    u.uNib.value = window.innerWidth < 768 ? 1.7 : 1.15;
+    u.uFace.value.copy(face.current);
+    if (!announced.current) {
+      announced.current = true;
+      onReady();
+    }
+
+    if (still) {
+      // The drawing itself stands in for the first shape.
+      u.uProgress.value = Math.round(progress.current);
+      u.uIntro.value = u.uProgress.value > 0 ? 1 : 0;
+      return;
+    }
+
+    u.uTime.value += delta;
+    if (loose) {
+      // Take over from the drawing, exactly on top of it, and then come to life.
+      clock.current += delta;
+      u.uIntro.value = THREE.MathUtils.smoothstep(clock.current, 0, 0.3);
+      u.uAwake.value = THREE.MathUtils.smoothstep(clock.current, 0.8, 2);
+      if (clock.current > 0.9) {
+        // Look somewhere for a while, then somewhere else. The eyes get there before the head.
+        const now = clock.current;
+        const look = mind.current;
+        if (now > look.next) {
+          const atReader = Math.random() < 0.3;
+          look.x = atReader ? 0 : (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.55);
+          look.y = atReader ? 0 : Math.random() * 1.5 - 0.8;
+          look.tilt = (Math.random() - 0.5) * 0.16;
+          look.next = now + 1.3 + Math.random() * 2.2;
+          if (Math.random() < 0.5) look.blinkAt = now;
+        }
+        const { damp } = THREE.MathUtils;
+        const turn = u.uTurn.value;
+        turn.x = damp(turn.x, look.x * 0.38 + Math.sin(now * 0.9) * 0.03, 2.4, delta);
+        turn.y = damp(turn.y, look.y * 0.24 + Math.sin(now * 1.3) * 0.015, 2.4, delta);
+        turn.z = damp(turn.z, look.tilt, 1.8, delta);
+        u.uGaze.value.x = damp(u.uGaze.value.x, look.x * 0.012, 14, delta);
+        u.uGaze.value.y = damp(u.uGaze.value.y, look.y * 0.005, 14, delta);
+        const blink = (now - look.blinkAt) / 0.24;
+        u.uBlink.value = blink > 0 && blink < 1 ? Math.sin(blink * Math.PI) : 0;
+        if (blink >= 1) look.blinkAt = now + 1.5 + Math.random() * 3.5;
+      }
+    }
+    u.uProgress.value = THREE.MathUtils.damp(u.uProgress.value, progress.current, 6, delta);
+
+    const picture = settledOn(u.uProgress.value);
+    const path = pointer.current;
+    if (picture !== null && clock.current > 0.3) {
+      if (eraser.open(picture)) rewear();
+      u.uWornOn.value = picture;
+      const place: Place = (points, i) =>
+        picture === 0
+          ? onFace(points, i, face.current, u.uTurn.value, state.camera.position.z)
+          : { x: x + points[i * 4] * scale, y: y + points[i * 4 + 1] * scale };
+      if (path && eraser.rub(path.from, path.to, ERASER * unit, place)) rewear();
+    }
+    if (path) path.from = path.to;
+  });
+
+  return (
+    <group position={[x, y, 0]} scale={scale}>
+      <mesh frustumCulled={false} geometry={geometry}>
+        <shaderMaterial
+          ref={material}
+          uniforms={uniforms}
+          vertexShader={vertexShader}
+          fragmentShader={fragmentShader}
+          transparent
+          depthTest={false}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+export default function Doodle({ active, still, ...line }: DoodleProps) {
+  const small = window.innerWidth < 768;
+  return (
+    <Canvas
+      camera={{ position: [0, 0, 7], fov: 45 }}
+      dpr={[1, 2]}
+      gl={{ antialias: false, alpha: true }}
+      frameloop={still ? "demand" : active ? "always" : "never"}
+      style={{ pointerEvents: "none" }}
+      fallback={null}
+    >
+      <Line {...line} count={small ? 7000 : 11000} still={still} />
+    </Canvas>
+  );
+}

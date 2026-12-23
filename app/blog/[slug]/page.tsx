@@ -6,7 +6,8 @@ import matter from "gray-matter";
 import { getPostBySlug, getPostSlugs } from "@/lib/mdx";
 import { MDXContent } from "./mdx-content";
 import { TableOfContents } from "./table-of-contents";
-import { siteConfig } from "@/lib/site";
+import { PageIntro } from "@/components/page-intro";
+import { formatDate } from "@/lib/utils";
 
 interface BlogPostPageProps {
   params: Promise<{ slug: string }>;
@@ -72,36 +73,26 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
   const headings = extractHeadingsFromContent(content);
 
   return (
-    <article className="mx-auto max-w-4xl px-6 py-16">
-      <header className="mb-12">
-        <span className="mb-2 inline-block text-sm font-medium uppercase tracking-wider text-accent">
-          {post.category}
-        </span>
-        <h1 className="mb-4 text-4xl font-bold tracking-tight text-foreground md:text-5xl">
-          {post.title}
-        </h1>
-        <p className="mb-4 text-lg text-muted-foreground">
-          {post.description}
-        </p>
-        <div className="flex gap-4 text-sm text-muted-foreground">
-          <time dateTime={post.publishedAt}>
-            {new Date(post.publishedAt).toLocaleDateString()}
-          </time>
-          <span>{post.readingTime}</span>
-        </div>
-      </header>
-
-      <div className="flex flex-col gap-12 lg:flex-row lg:gap-16">
-        <div className="min-w-0 flex-1">
-          <div className="prose prose-neutral dark:prose-invert max-w-none">
-            <MDXContent source={post.mdxSource} />
+    <article>
+      <PageIntro
+        label={post.category}
+        aside={
+          <div className="text-quiet">
+            <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+            <p>{post.readingTime}</p>
           </div>
+        }
+      >
+        {post.title}
+      </PageIntro>
+      <div className="split px-4">
+        <div className="pt-4 md:border-r md:pb-4">
+          {headings.length > 0 && <TableOfContents headings={headings} />}
         </div>
-        {headings.length > 0 && (
-          <aside className="lg:w-56 shrink-0">
-            <TableOfContents headings={headings} />
-          </aside>
-        )}
+        <div className="prose prose-lg prose-neutral max-w-[65ch] pb-24 text-ink dark:prose-invert md:pl-4 md:pt-4">
+          <p className="lead">{post.description}</p>
+          <MDXContent source={post.mdxSource} />
+        </div>
       </div>
     </article>
   );

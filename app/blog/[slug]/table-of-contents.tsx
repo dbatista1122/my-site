@@ -37,25 +37,15 @@ export function TableOfContents({ headings }: TableOfContentsProps) {
   }, [headings]);
 
   return (
-    <nav
-      className="sticky top-24"
-      aria-label="Table of contents"
-    >
-      <h3 className="mb-4 text-sm font-semibold uppercase tracking-wider text-foreground">
-        On this page
-      </h3>
-      <ul className="space-y-2 border-l border-border pl-4">
+    <nav className="label sticky top-[calc(var(--header)+1rem)]" aria-label="Table of contents">
+      <h2 className="mb-1">On this page</h2>
+      <ul>
         {headings.map((heading) => (
-          <li
-            key={heading.id}
-            style={{ paddingLeft: heading.level === 3 ? "1rem" : 0 }}
-          >
+          <li key={heading.id} className={heading.level === 3 ? "pl-4" : undefined}>
             <a
               href={`#${heading.id}`}
-              className={`block text-sm transition-colors hover:text-accent ${
-                activeId === heading.id
-                  ? "font-medium text-accent"
-                  : "text-muted-foreground"
+              className={`block py-1 transition-colors hover:text-ink ${
+                activeId === heading.id ? "text-ink" : "text-quiet"
               }`}
             >
               {heading.text}
