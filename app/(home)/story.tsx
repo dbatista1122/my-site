@@ -76,22 +76,17 @@ export function Story({ chapters }: { chapters: Chapter[] }) {
     // Rubbing sideways with a finger erases, up and down still scrolls.
     <div ref={root} className="relative [touch-action:pan-y_pinch-zoom]">
       <div aria-hidden className="pointer-events-none absolute inset-0 md:left-[26%]">
-        <div className="sticky top-(--header) h-[72svh]">
-          {/* Taller than a chapter, because the first one fills the window. */}
-          <div className="absolute inset-x-0 top-0 h-[calc(100svh-var(--header))]">
-            <Optional>
-              <Doodle
-                progress={progress}
-                frame={frame}
-                root={root}
-                loose={loose}
-                active={active}
-                still={still}
-                onReady={() => setReady(true)}
-              />
-            </Optional>
-          </div>
-        </div>
+        <Optional>
+          <Doodle
+            progress={progress}
+            frame={frame}
+            root={root}
+            loose={loose}
+            active={active}
+            still={still}
+            onReady={() => setReady(true)}
+          />
+        </Optional>
       </div>
 
       {chapters.map((chapter, i) => (

@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { Project } from "@/types";
+import frame from "./frame.webp";
 
 const sizes = "(min-width: 48rem) 48vw, 78vw";
 
@@ -13,7 +14,7 @@ export function Cover({ project }: { project: Project }) {
         <span className="absolute inset-0 shadow-[inset_0_0.4rem_1rem_#0009]" />
       </span>
       <Image
-        src="/frame.webp"
+        src={frame}
         alt=""
         fill
         loading="eager"

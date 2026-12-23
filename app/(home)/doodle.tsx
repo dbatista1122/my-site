@@ -28,6 +28,10 @@ const vertexShader = /* glsl */ `
   uniform float uStep;
   uniform float uNib;
   uniform vec2 uScreen;
+  uniform float uPixel;
+  uniform float uLine;
+  uniform float uSwim;
+  uniform vec3 uSpots[3];
   uniform float uWornOn;
   uniform vec3 uTurn;
   uniform vec2 uGaze;
@@ -73,20 +77,21 @@ const vertexShader = /* glsl */ `
       sin(t * 47.0 + uTime * 1.1) + 0.5 * sin(t * 113.0 - uTime * 1.7),
       cos(t * 39.0 - uTime * 0.9) + 0.5 * cos(t * 127.0 + uTime * 1.3),
       sin(t * 31.0 + uTime)
-    ) * 0.3;
+    ) * uSwim;
   }
 
   vec3 place(vec4 a, vec4 b, vec4 c, vec4 d, float t) {
-    float toB = stepTo(0.0, 0.05, t);
+    float toB = stepTo(0.0, 0.2, t);
     float toC = stepTo(1.0, 0.2, t);
     float toD = stepTo(2.0, 0.2, t);
-    vec3 p = mix(mix(b.xyz, c.xyz, toC), d.xyz, toD);
+    vec3 p = mix(b.xyz * uSpots[0].z + vec3(uSpots[0].xy, 0.0), c.xyz * uSpots[1].z + vec3(uSpots[1].xy, 0.0), toC);
+    p = mix(p, d.xyz * uSpots[2].z + vec3(uSpots[2].xy, 0.0), toD);
     p += swim(t) * (sin(toC * 3.14159) + sin(toD * 3.14159));
-    return mix(portrait(a.xyz), (modelMatrix * vec4(p, 1.0)).xyz, toB) + swim(t) * sin(toB * 3.14159);
+    return mix(portrait(a.xyz), p, toB) + swim(t) * sin(toB * 3.14159);
   }
 
   void main() {
-    float b = stepTo(0.0, 0.05, along);
+    float b = stepTo(0.0, 0.2, along);
     float c = stepTo(1.0, 0.2, along);
     float d = stepTo(2.0, 0.2, along);
     float down = mix(mix(mix(face0.w, second0.w, b), third0.w, c), fourth0.w, d);
@@ -101,8 +106,7 @@ const vertexShader = /* glsl */ `
     vLength = length(span);
     vec2 dir = vLength > 0.0001 ? span / vLength : vec2(1.0, 0.0);
 
-    float unit = projectionMatrix[1][1] * uScreen.y * 0.5 / 7.0;
-    float width = mix(pen.x * uFace.z * uNib, 0.0135, b) * unit;
+    float width = mix(pen.x * uFace.z * uNib, uLine, b) * uPixel;
     // Rubbed lines thin out and crumble, a few flakes at a time. A line that moves on is whole again.
     float rubbed = worn * (1.0 - min(1.0, abs(b + c + d - uWornOn) * 2.0));
     float flake = 0.7 * fract(sin(floor(along / uStep / 4.0) * 12.9898) * 43758.5453);
@@ -135,9 +139,6 @@ const fragmentShader = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
-
-/** The height of a chapter as a share of the window. Matches the sections in story.tsx. */
-const CHAPTER = 0.72;
 
 const inks = { dark: "#f1f2f3", light: "#17181a" };
 
@@ -183,7 +184,7 @@ class Eraser {
 }
 
 /** Where a point of the portrait is on screen, following the head as the shader turns it. */
-function onFace(line: Float32Array, i: number, face: THREE.Vector3, turn: THREE.Vector3, distance: number) {
+function onFace(line: Float32Array, i: number, face: THREE.Vector3, turn: THREE.Vector3) {
   let [x, y, z] = [line[i * 4], line[i * 4 + 1], line[i * 4 + 2]];
   const share = 0.12 + 0.88 * THREE.MathUtils.smoothstep(y, -0.34, -0.18);
   y += 0.2;
@@ -195,8 +196,7 @@ function onFace(line: Float32Array, i: number, face: THREE.Vector3, turn: THREE.
   [y, z] = spin(y, z, turn.y);
   [x, z] = spin(x, z, turn.x);
   y -= 0.2;
-  const nearer = distance / (distance - z * face.z);
-  return { x: (face.x + x * face.z) * nearer, y: (face.y + y * face.z) * nearer };
+  return { x: face.x + x * face.z, y: face.y + y * face.z };
 }
 
 /** The picture on show, or null while the line is on its way to another one. */
@@ -257,14 +257,23 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
   const material = useRef<THREE.ShaderMaterial>(null);
   const pointer = useRef<{ from: Point; to: Point } | null>(null);
   const face = useRef(new THREE.Vector3(0, 0, 1));
+  /** Where the other pictures sit: the middle of each, and its scale. */
+  const spots = useRef([1, 2, 3].map(() => new THREE.Vector3()));
   const clock = useRef(0);
   const announced = useRef(false);
   const mind = useRef({ x: 0, y: 0, tilt: 0, next: 0, blinkAt: 1.5 });
   const { resolvedTheme } = useTheme();
   const canvas = useThree((s) => s.gl.domElement);
   const size = useThree((s) => s.size);
-  const viewport = useThree((s) => s.viewport);
   const invalidate = useThree((s) => s.invalidate);
+  const setDpr = useThree((s) => s.setDpr);
+
+  // Sharp on dense screens, within what a phone can fill on every frame.
+  useEffect(() => {
+    const most = window.innerWidth < 768 ? 5e6 : 9e6;
+    setDpr(Math.min(window.devicePixelRatio, 2, Math.sqrt(most / (size.width * size.height))));
+  }, [setDpr, size]);
+
   const { geometry, eraser, rewear } = useMemo(() => buildLine(count), [count]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
@@ -277,6 +286,10 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
       uStep: { value: 0 },
       uNib: { value: 1 },
       uScreen: { value: new THREE.Vector2(1, 1) },
+      uPixel: { value: 1 },
+      uLine: { value: 2 },
+      uSwim: { value: 20 },
+      uSpots: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uWornOn: { value: 0 },
       uTurn: { value: new THREE.Vector3() },
       uGaze: { value: new THREE.Vector2() },
@@ -309,33 +322,49 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
       if (!root.current) return;
       const box = element.getBoundingClientRect();
       const view = canvas.getBoundingClientRect();
-      const unit = viewport.width / view.width;
-      const top = box.top - root.current.getBoundingClientRect().top;
       face.current.set(
-        (box.left + box.width / 2 - view.left - view.width / 2) * unit,
-        (view.height / 2 - top - box.height / 2) * unit,
-        Math.min(box.height, (box.width * height) / width) * unit
+        box.left + box.width / 2 - view.left - view.width / 2,
+        view.height / 2 - (box.top - view.top) - box.height / 2,
+        Math.min(box.height, (box.width * height) / width)
       );
+      // In the lower part of its chapter, clear of the statement, and to the right when there is room.
+      const wide = view.width > window.innerHeight * 0.9;
+      root.current.querySelectorAll("section").forEach((section, i) => {
+        if (i === 0) return;
+        const chapter = section.getBoundingClientRect();
+        spots.current[i - 1]?.set(
+          wide ? view.width * 0.14 : 0,
+          view.height / 2 - (chapter.top - view.top) - chapter.height * 0.68,
+          Math.min(view.width / 4.6, (chapter.height * 0.5) / 2.6)
+        );
+      });
       invalidate();
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [frame, root, canvas, viewport.width, viewport.height, invalidate]);
+  }, [frame, root, canvas, size, invalidate]);
 
   // The canvas sits behind the text, so follow the pointer from the window.
   useEffect(() => {
     if (still) return;
-    const place = (event: MouseEvent) => {
+    // A finger that is about to scroll should not leave a mark.
+    let start: Point | null = null;
+    const place = (event: PointerEvent) => {
       const box = canvas.getBoundingClientRect();
       return {
-        x: ((event.clientX - box.left) / box.width - 0.5) * viewport.width,
-        y: (0.5 - (event.clientY - box.top) / box.height) * viewport.height,
+        x: event.clientX - box.left - box.width / 2,
+        y: box.height / 2 - (event.clientY - box.top),
       };
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") start = place(event);
     };
     const onMove = (event: PointerEvent) => {
       const to = place(event);
+      if (start && Math.hypot(to.x - start.x, to.y - start.y) < 24) return;
+      start = null;
       pointer.current = { from: pointer.current?.from ?? to, to };
     };
     const onGone = () => {
@@ -344,26 +373,21 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
     const onLift = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") onGone();
     };
-    window.addEventListener("pointerdown", onMove, { passive: true });
+    window.addEventListener("pointerdown", onDown, { passive: true });
+    window.addEventListener("scroll", onGone, { passive: true });
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", onLift);
     window.addEventListener("pointercancel", onGone);
     document.documentElement.addEventListener("pointerleave", onGone);
     return () => {
-      window.removeEventListener("pointerdown", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("scroll", onGone);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onLift);
       window.removeEventListener("pointercancel", onGone);
       document.documentElement.removeEventListener("pointerleave", onGone);
     };
-  }, [still, canvas, viewport.width, viewport.height]);
-
-  // Lower part of the chapter, clear of the statement above it, and to the right when there is room.
-  const unit = viewport.height / size.height;
-  const chapter = window.innerHeight * CHAPTER * unit;
-  const x = viewport.width > viewport.height ? viewport.width * 0.14 : 0;
-  const y = viewport.height / 2 - chapter * 0.68;
-  const scale = Math.min(viewport.width / 4.6, (chapter * 0.5) / 2.6);
+  }, [still, canvas]);
 
   useFrame((state, rawDelta) => {
     if (!material.current) return;
@@ -373,6 +397,10 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
     u.uStep.value = 1 / count;
     // The same nib as the drawing it takes over from.
     u.uNib.value = window.innerWidth < 768 ? 1.7 : 1.15;
+    u.uPixel.value = u.uScreen.value.x / state.size.width;
+    u.uLine.value = window.innerWidth < 768 ? 1.8 : 2.5;
+    u.uSwim.value = Math.min(36, state.size.width * 0.045);
+    spots.current.forEach((spot, i) => u.uSpots.value[i].copy(spot));
     u.uFace.value.copy(face.current);
     if (!announced.current) {
       announced.current = true;
@@ -423,38 +451,40 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
     if (picture !== null && clock.current > 0.3) {
       if (eraser.open(picture)) rewear();
       u.uWornOn.value = picture;
+      const spot = spots.current[picture - 1];
       const place: Place = (points, i) =>
         picture === 0
-          ? onFace(points, i, face.current, u.uTurn.value, state.camera.position.z)
-          : { x: x + points[i * 4] * scale, y: y + points[i * 4 + 1] * scale };
-      if (path && eraser.rub(path.from, path.to, ERASER * unit, place)) rewear();
+          ? onFace(points, i, face.current, u.uTurn.value)
+          : { x: spot.x + points[i * 4] * spot.z, y: spot.y + points[i * 4 + 1] * spot.z };
+      if (path && eraser.rub(path.from, path.to, ERASER, place)) rewear();
     }
     if (path) path.from = path.to;
   });
 
   return (
-    <group position={[x, y, 0]} scale={scale}>
-      <mesh frustumCulled={false} geometry={geometry}>
-        <shaderMaterial
-          ref={material}
-          uniforms={uniforms}
-          vertexShader={vertexShader}
-          fragmentShader={fragmentShader}
-          transparent
-          depthTest={false}
-          depthWrite={false}
-        />
-      </mesh>
-    </group>
+    <mesh frustumCulled={false} geometry={geometry}>
+      <shaderMaterial
+        ref={material}
+        uniforms={uniforms}
+        vertexShader={vertexShader}
+        fragmentShader={fragmentShader}
+        transparent
+        depthTest={false}
+        depthWrite={false}
+      />
+    </mesh>
   );
 }
 
 export default function Doodle({ active, still, ...line }: DoodleProps) {
   const small = window.innerWidth < 768;
   return (
+    // One unit is one CSS pixel. The canvas is as tall as the story and scrolls with it,
+    // so the drawings stay in step with the text however fast the page moves.
     <Canvas
-      camera={{ position: [0, 0, 7], fov: 45 }}
-      dpr={[1, 2]}
+      orthographic
+      camera={{ position: [0, 0, 10], zoom: 1 }}
+      resize={{ scroll: false }}
       gl={{ antialias: false, alpha: true }}
       frameloop={still ? "demand" : active ? "always" : "never"}
       style={{ pointerEvents: "none" }}
