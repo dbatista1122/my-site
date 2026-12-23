@@ -5,7 +5,8 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useTheme } from "next-themes";
 import * as THREE from "three";
 import { portrait } from "@/lib/portrait";
-import { createLine } from "@/lib/shapes";
+import { createLine, emblems, spotOn, WIDTH } from "@/lib/shapes";
+import { act, atRest, LIVELY, type Moves } from "./moves";
 
 const vertexShader = /* glsl */ `
   // Each instance is one short piece of the line, from point 0 to point 1.
@@ -37,6 +38,19 @@ const vertexShader = /* glsl */ `
   uniform vec2 uGaze;
   uniform float uBlink;
   uniform vec3 uFace;
+
+  // The moving parts, see moves.ts.
+  uniform vec2 uStars[15];
+  uniform float uTwinkle;
+  uniform float uSail;
+  uniform vec4 uBoat;
+  uniform float uDashes;
+  uniform float uLanded;
+  uniform vec2 uJaws;
+  uniform vec2 uBurst;
+  uniform vec3 uEye;
+  uniform float uWritten;
+  uniform float uPuff;
 
   varying vec2 vAt;
   varying float vLength;
@@ -80,12 +94,64 @@ const vertexShader = /* glsl */ `
     ) * uSwim;
   }
 
+  vec2 spin(vec2 at, vec2 around, float angle) {
+    vec2 from = at - around;
+    return around + vec2(from.x * cos(angle) - from.y * sin(angle), from.x * sin(angle) + from.y * cos(angle));
+  }
+
+  // A point of one of the later pictures: where it is now, and how much of it shows.
+  vec3 act(vec4 point, int picture) {
+    vec2 at = point.xy;
+    float does = floor(point.z + 0.0001);
+    float part = point.z - does;
+    float shows = 1.0;
+    if (does == 1.0) {
+      int star = int(part * 16.0 + 0.5);
+      vec2 middle = uStars[picture * 5 + star];
+      float phase = float(star) * 2.1 + float(picture);
+      float glow = mix(1.0, 0.5 + 0.5 * sin(uTime * (1.6 + 0.35 * float(star)) + phase), uTwinkle);
+      float grown = 0.55 + 0.45 * glow;
+      shows = 0.3 + 0.7 * glow;
+      if (picture == 0 && star == 0) {
+        grown = uLanded * (0.9 + 0.1 * glow);
+        shows = min(1.0, uLanded);
+      }
+      at = middle + (at - middle) * grown;
+    } else if (does == 2.0) {
+      // Swell runs along the water, a little out of step from wave to wave.
+      float phase = part * 14.0;
+      at.x += sin(uTime * 0.9 + phase) * 0.006 * uTwinkle;
+      at.y += sin(at.x * 42.0 - uTime * 2.2 + phase) * 0.0045 * uTwinkle;
+    } else if (does == 3.0) {
+      at *= 0.9 + 0.1 * uBurst.x;
+      shows = uBurst.y;
+    } else if (does == 4.0) {
+      at = spin(at, vec2(-0.233, -0.05), uJaws.x * part);
+    } else if (does == 5.0) {
+      at = spin(at, vec2(-0.1, 0.06), uJaws.y * part);
+    } else if (does == 6.0 || does == 7.0) {
+      if (does == 6.0) at += uEye.xy;
+      at.y = mix(at.y, 0.128 - (at.x + 0.133) * 0.1 + (at.y - 0.128) * 0.16, uEye.z);
+    } else if (does == 8.0) {
+      shows = smoothstep(part - 0.005, part + 0.02, uSail) * uDashes;
+    } else if (does == 9.0) {
+      at = spin(at, vec2(0.0), uBoat.z) + uBoat.xy;
+      shows = uBoat.w;
+    } else if (does == 10.0) {
+      shows = step(part, uWritten);
+    }
+    if (picture == 2 && does != 10.0) {
+      at *= mix(0.84, 1.0, uPuff);
+      shows *= mix(0.3, 1.0, clamp(uPuff, 0.0, 1.0));
+    }
+    return vec3(at * uSpots[picture].z + uSpots[picture].xy, shows);
+  }
+
   vec3 place(vec4 a, vec4 b, vec4 c, vec4 d, float t) {
     float toB = stepTo(0.0, 0.2, t);
     float toC = stepTo(1.0, 0.2, t);
     float toD = stepTo(2.0, 0.2, t);
-    vec3 p = mix(b.xyz * uSpots[0].z + vec3(uSpots[0].xy, 0.0), c.xyz * uSpots[1].z + vec3(uSpots[1].xy, 0.0), toC);
-    p = mix(p, d.xyz * uSpots[2].z + vec3(uSpots[2].xy, 0.0), toD);
+    vec3 p = vec3(mix(mix(act(b, 0).xy, act(c, 1).xy, toC), act(d, 2).xy, toD), 0.0);
     p += swim(t) * (sin(toC * 3.14159) + sin(toD * 3.14159));
     return mix(portrait(a.xyz), p, toB) + swim(t) * sin(toB * 3.14159);
   }
@@ -94,7 +160,11 @@ const vertexShader = /* glsl */ `
     float b = stepTo(0.0, 0.2, along);
     float c = stepTo(1.0, 0.2, along);
     float d = stepTo(2.0, 0.2, along);
-    float down = mix(mix(mix(face0.w, second0.w, b), third0.w, c), fourth0.w, d);
+    float down = mix(
+      mix(mix(face0.w, second0.w * act(second0, 0).z, b), third0.w * act(third0, 1).z, c),
+      fourth0.w * act(fourth0, 2).z,
+      d
+    );
     // Fainter on the move, so the words it passes behind stay readable.
     float travel = sin(b * 3.14159) + sin(c * 3.14159) + sin(d * 3.14159);
 
@@ -260,6 +330,11 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
   /** Where the other pictures sit: the middle of each, and its scale. */
   const spots = useRef([1, 2, 3].map(() => new THREE.Vector3()));
   const clock = useRef(0);
+  /** How long each picture has been on show. */
+  const shown = useRef([0, 0, 0, 0]);
+  const moves = useRef<Moves>(atRest());
+  /** Where the mouse is, for the gator to look at. */
+  const seen = useRef<Point | null>(null);
   const announced = useRef(false);
   const mind = useRef({ x: 0, y: 0, tilt: 0, next: 0, blinkAt: 1.5 });
   const { resolvedTheme } = useTheme();
@@ -295,9 +370,28 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
       uGaze: { value: new THREE.Vector2() },
       uBlink: { value: 0 },
       uFace: { value: new THREE.Vector3(0, 0, 1) },
+      uStars: {
+        value: emblems.flatMap((emblem) =>
+          Array.from({ length: 5 }, (_, i) => {
+            const [x, y] = emblem.stars[i] ?? [0, 0];
+            const at = spotOn(emblem, x, y);
+            return new THREE.Vector2(at.x, at.y);
+          })
+        ),
+      },
+      uTwinkle: { value: still ? 0 : 1 },
+      uSail: { value: 1 },
+      uBoat: { value: new THREE.Vector4() },
+      uDashes: { value: 1 },
+      uLanded: { value: 1 },
+      uJaws: { value: new THREE.Vector2() },
+      uBurst: { value: new THREE.Vector2(1, 1) },
+      uEye: { value: new THREE.Vector3() },
+      uWritten: { value: 1 },
+      uPuff: { value: 1 },
       uInk: { value: new THREE.Color(inks.dark) },
     }),
-    []
+    [still]
   );
 
   useEffect(() => {
@@ -333,9 +427,9 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
         if (i === 0) return;
         const chapter = section.getBoundingClientRect();
         spots.current[i - 1]?.set(
-          wide ? view.width * 0.14 : 0,
-          view.height / 2 - (chapter.top - view.top) - chapter.height * 0.68,
-          Math.min(view.width / 4.6, (chapter.height * 0.5) / 2.6)
+          wide ? view.width * 0.12 : 0,
+          view.height / 2 - (chapter.top - view.top) - chapter.height * 0.7,
+          Math.min(view.width * 0.94, (chapter.height * 0.54 * WIDTH) / emblems[i - 1].height)
         );
       });
       invalidate();
@@ -363,6 +457,7 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
     };
     const onMove = (event: PointerEvent) => {
       const to = place(event);
+      if (event.pointerType === "mouse") seen.current = to;
       if (start && Math.hypot(to.x - start.x, to.y - start.y) < 24) return;
       start = null;
       pointer.current = { from: pointer.current?.from ?? to, to };
@@ -398,7 +493,7 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
     // The same nib as the drawing it takes over from.
     u.uNib.value = window.innerWidth < 768 ? 1.7 : 1.15;
     u.uPixel.value = u.uScreen.value.x / state.size.width;
-    u.uLine.value = window.innerWidth < 768 ? 1.8 : 2.5;
+    u.uLine.value = window.innerWidth < 768 ? 1.3 : 2.1;
     u.uSwim.value = Math.min(36, state.size.width * 0.045);
     spots.current.forEach((spot, i) => u.uSpots.value[i].copy(spot));
     u.uFace.value.copy(face.current);
@@ -407,7 +502,20 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
       onReady();
     }
 
+    const show = () => {
+      const m = moves.current;
+      u.uSail.value = m.sail;
+      u.uBoat.value.set(m.boat.x, m.boat.y, m.boat.tilt, m.boat.shows);
+      u.uDashes.value = m.dashes;
+      u.uLanded.value = m.landed;
+      u.uJaws.value.set(m.jaw, m.snout);
+      u.uBurst.value.set(m.burst, m.burstShows);
+      u.uWritten.value = m.written;
+      u.uPuff.value = m.puff;
+    };
+
     if (still) {
+      show();
       // The drawing itself stands in for the first shape.
       u.uProgress.value = Math.round(progress.current);
       u.uIntro.value = u.uProgress.value > 0 ? 1 : 0;
@@ -445,6 +553,29 @@ function Line({ progress, frame, root, loose, count, still, onReady }: LineProps
       }
     }
     u.uProgress.value = THREE.MathUtils.damp(u.uProgress.value, progress.current, 6, delta);
+
+    // Each picture starts over once the line has moved well away from it.
+    shown.current.forEach((time, i) => {
+      const away = Math.abs(u.uProgress.value - i);
+      if (away > 0.62) shown.current[i] = 0;
+      else if (away < LIVELY) shown.current[i] = time + delta;
+    });
+    act(moves.current, shown.current);
+    show();
+    if (shown.current[2] > 0) {
+      // Watch the mouse. With no mouse, glance around.
+      const spot = spots.current[1];
+      const eye = { x: spot.x - 0.133 * spot.z, y: spot.y + 0.137 * spot.z };
+      const now = shown.current[2];
+      const goal = seen.current
+        ? { x: seen.current.x - eye.x, y: seen.current.y - eye.y }
+        : { x: Math.sin(Math.floor(now / 1.7) * 2.4) * 200, y: Math.cos(Math.floor(now / 1.7) * 1.7) * 120 };
+      const far = Math.max(140, Math.hypot(goal.x, goal.y));
+      u.uEye.value.x = THREE.MathUtils.damp(u.uEye.value.x, (goal.x / far) * 0.011, 12, delta);
+      u.uEye.value.y = THREE.MathUtils.damp(u.uEye.value.y, (goal.y / far) * 0.008, 12, delta);
+      const blink = ((now + 1.2) % 3.7) / 0.22;
+      u.uEye.value.z = blink < 1 ? Math.sin(blink * Math.PI) : 0;
+    }
 
     const picture = settledOn(u.uProgress.value);
     const path = pointer.current;

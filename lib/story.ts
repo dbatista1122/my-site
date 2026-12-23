@@ -12,7 +12,7 @@ export const chapters: Chapter[] = [
     label: "Intro",
     facts: [],
     statement:
-      "Hey! I’m Diego, a software engineer who cares deeply about reliability, accessibility, and thoughtful product experiences.",
+      "Hey! I’m Diego, a software engineer. I’ve always been passionate about building things and making sure they look sick.",
   },
   {
     id: "origin",
